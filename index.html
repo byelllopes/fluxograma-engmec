@@ -642,6 +642,70 @@
             color: #666;
             margin-top: 3px;
         }
+
+        .sim-sem-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 10px;
+            margin-top: 12px;
+        }
+        .sim-sem-card {
+            border: 1px solid #dee2e6;
+            border-radius: 6px;
+            padding: 10px 12px;
+            background: #fcfcfd;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .sim-sem-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #e9ecef;
+            padding-bottom: 5px;
+            font-size: 13px;
+            font-weight: bold;
+            color: #2c3e50;
+        }
+        .sim-sem-badge {
+            font-size: 10px;
+            padding: 2px 6px;
+            border-radius: 8px;
+            font-weight: bold;
+        }
+        .sim-sem-badge.impar {
+            background: #e3f2fd;
+            color: #0d47a1;
+        }
+        .sim-sem-badge.par {
+            background: #f3e5f5;
+            color: #4a148c;
+        }
+        .sim-sem-lista {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            font-size: 11px;
+        }
+        .sim-sem-item {
+            display: flex;
+            justify-content: space-between;
+            gap: 6px;
+            background: #fff;
+            border: 1px solid #eceff1;
+            border-left: 3px solid #90caf9;
+            border-radius: 4px;
+            padding: 4px 6px;
+        }
+        .sim-sem-item.adiantada {
+            border-left-color: #fb8c00;
+            background: #fffdf8;
+        }
+
         .card-oferta.choque-bloqueado {
             border-color: #fb8c00;
             background-color: #fff3e0;
@@ -782,6 +846,19 @@
             color: #fff !important;
             font-weight: bold;
             box-shadow: inset 0 0 0 2px #b71c1c;
+        }
+
+
+        .site-footer-credit {
+            position: fixed;
+            right: 12px;
+            bottom: 6px;
+            font-size: 10px;
+            color: #495057;
+            opacity: 0.9;
+            pointer-events: none;
+            user-select: none;
+            z-index: 999;
         }
 
         /* --- MODAL DE INFORMAÇÕES --- */
@@ -1006,16 +1083,34 @@
                     <div class="stat-label" id="plan-sem-restantes">Semestres restantes</div>
                 </div>
             </div>
-            <div style="display:flex; flex-wrap:wrap; gap:14px; align-items:center; font-size:13px;">
+            <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; font-size:13px;">
                 <label>
-                    <strong>Média de créditos por semestre:</strong>
+                    <strong>Limite de créditos por semestre:</strong>
                     <input type="number" id="input-media-cr" value="26" min="6" max="42" style="width:65px; padding:4px 6px; margin-left:4px;" oninput="renderizarPlanejamento()">
                 </label>
                 <label class="chk-label">
                     <input type="checkbox" id="chk-contar-cursando" checked onchange="renderizarPlanejamento()">
-                    Considerar matérias marcadas como "Cursando" como já aprovadas
+                    Considerar "Cursando" como já aprovadas
+                </label>
+                <label class="chk-label" title="Permite puxar disciplinas ofertadas como Extra nos períodos .1 (ex.: Eletrotécnica Geral)">
+                    <input type="checkbox" id="chk-adiantar-extras" checked onchange="renderizarPlanejamento()">
+                    Adiantar Extras ofertadas em .1
+                </label>
+                <label class="chk-label" title="Considera TCC I, TCC II, Estágio Obrigatório e Optativas disponíveis tanto em .1 quanto em .2">
+                    <input type="checkbox" id="chk-todo-semestre" checked onchange="renderizarPlanejamento()">
+                    TCC I/II, Estágio e Optativas todo semestre
                 </label>
             </div>
+        </div>
+
+        <div class="card-box">
+            <h3 style="font-size:14px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                <span>Simulação de Matérias por Semestre</span>
+                <span style="font-size:11px; font-weight:normal; color:#666;">
+                    Segue oferta ímpar (.1) / par (.2) &bull; <strong style="color:#ef6c00;">Borda laranja: Extra adiantada ou oferta contínua (TCC/Estágio/Optativa)</strong>
+                </span>
+            </h3>
+            <div id="plan-simulacao-semestres" class="sim-sem-grid"></div>
         </div>
 
     </div>
@@ -4412,8 +4507,22 @@
         // ============================================================
         function renderizarPlanejamento() {
             const contarCursando = document.getElementById('chk-contar-cursando')?.checked ?? true;
-            const mediaCr = Math.max(1, Number(document.getElementById('input-media-cr')?.value) || 26);
+            const adiantarExtras = document.getElementById('chk-adiantar-extras')?.checked ?? true;
+            const permitirTodoSemestre = document.getElementById('chk-todo-semestre')?.checked ?? true;
+            const limiteCr = Math.max(4, Number(document.getElementById('input-media-cr')?.value) || 26);
 
+            // Matérias presentes na oferta 2027.1 (inclui extras como Eletrotécnica Geral)
+            const idsOferta2027 = new Set(
+                ofertas2027_1.map(o => {
+                    const m = encontrarMateriaPorCodigoNorm(o.codigoNorm);
+                    return m ? m.id : null;
+                }).filter(Boolean)
+            );
+
+            // TCC I (9.1), TCC II (10.1), Estágio (10.2) e Optativas ofertam todo semestre
+            const todoSemestreIds = new Set(['9.1', '10.1', '10.2', '8.3', '8.4', '9.3', '9.4']);
+
+            const aprovadasSimuladas = new Set();
             let crFeitos = 0;
             let chFeitas = 0;
             let matFeitas = 0;
@@ -4421,35 +4530,127 @@
             materias.forEach(m => {
                 const feita = concluidas.has(m.id) || (contarCursando && cursando.has(m.id));
                 if (feita) {
+                    aprovadasSimuladas.add(m.id);
                     crFeitos += m.creditos;
                     chFeitas += (m.ch || m.creditos * 15);
                     matFeitas++;
                 }
             });
 
+            const restantesIniciais = materias.filter(m => !aprovadasSimuladas.has(m.id));
             const crFaltam = Math.max(0, TOTAL_CREDITOS - crFeitos);
             const chFaltam = Math.max(0, TOTAL_CH - chFeitas);
-            const matFaltam = Math.max(0, materias.length - matFeitas);
-            const semRestantes = crFaltam === 0 ? 0 : Math.ceil(crFaltam / mediaCr);
+            const matFaltam = restantesIniciais.length;
+
+            const simContainer = document.getElementById('plan-simulacao-semestres');
+            if (simContainer) simContainer.innerHTML = '';
+
+            if (restantesIniciais.length === 0) {
+                document.getElementById('plan-cr-faltam').innerText = '0';
+                document.getElementById('plan-ch-faltam').innerText = '0h';
+                document.getElementById('plan-mat-faltam').innerText = '0';
+                document.getElementById('plan-previsao').innerText = 'Formado!';
+                document.getElementById('plan-sem-restantes').innerText = '100% concluído';
+                if (simContainer) {
+                    simContainer.innerHTML = `<p style="color:#2e7d32; font-weight:bold; margin:0;">Todas as disciplinas foram concluídas!</p>`;
+                }
+                return;
+            }
+
+            let ano = 2027;
+            let per = 1; // 1 = ímpar, 2 = par
+            const semestresSimulados = [];
+            let guardaCiclos = 0;
+
+            while (aprovadasSimuladas.size < materias.length && guardaCiclos < 30) {
+                guardaCiclos++;
+                const ehPeriodoImpar = (per === 1);
+                let crNoSemestre = 0;
+                const cursadasNesteSem = [];
+
+                const candidatas = materias
+                    .filter(m => !aprovadasSimuladas.has(m.id))
+                    .filter(m => m.preReq.every(req => aprovadasSimuladas.has(req)))
+                    .sort((a, b) => {
+                        if (a.semestre !== b.semestre) return a.semestre - b.semestre;
+                        return a.id.localeCompare(b.id, undefined, { numeric: true });
+                    });
+
+                for (const m of candidatas) {
+                    const paridadeNormal = ((m.semestre % 2 === 1) === ehPeriodoImpar);
+                    const ehTodoSem = permitirTodoSemestre && todoSemestreIds.has(m.id);
+                    const ehExtraEmImpar = adiantarExtras && ehPeriodoImpar && idsOferta2027.has(m.id);
+
+                    // Só entra neste período se:
+                    // 1) Pertence à paridade regular (.1 -> ímpar, .2 -> par)
+                    // 2) Ou oferta todo semestre (TCC I/II, Estágio, Optativas) quando marcado
+                    // 3) Ou consta como oferta extra em .1 (ex.: Eletrotécnica Geral) quando marcado
+                    if (!paridadeNormal && !ehTodoSem && !ehExtraEmImpar) {
+                        continue;
+                    }
+
+                    const adiantada = !paridadeNormal;
+                    if (crNoSemestre + m.creditos <= limiteCr || cursadasNesteSem.length === 0) {
+                        cursadasNesteSem.push({ ...m, adiantada });
+                        crNoSemestre += m.creditos;
+                    }
+                }
+
+                // Se nenhuma matéria elegível ofertar neste semestre (ex.: aguardando próximo ciclo par/ímpar), avança o semestre
+                semestresSimulados.push({
+                    rotulo: `${ano}.${per}`,
+                    ehPeriodoImpar,
+                    cr: crNoSemestre,
+                    itens: cursadasNesteSem
+                });
+
+                cursadasNesteSem.forEach(item => aprovadasSimuladas.add(item.id));
+
+                if (aprovadasSimuladas.size < materias.length) {
+                    if (per === 1) { per = 2; } else { per = 1; ano++; }
+                }
+            }
+
+            // Remove eventuais semestres finais vazios caso existam
+            while (semestresSimulados.length > 0 && semestresSimulados[semestresSimulados.length - 1].itens.length === 0) {
+                semestresSimulados.pop();
+            }
+
+            const totalSem = semestresSimulados.length;
+            const ultimo = semestresSimulados[totalSem - 1];
 
             document.getElementById('plan-cr-faltam').innerText = crFaltam;
             document.getElementById('plan-ch-faltam').innerText = chFaltam.toLocaleString('pt-BR') + 'h';
             document.getElementById('plan-mat-faltam').innerText = matFaltam;
+            document.getElementById('plan-previsao').innerText = ultimo ? ultimo.rotulo : '—';
+            document.getElementById('plan-sem-restantes').innerText = `${totalSem} semestre(s) simulado(s)`;
 
-            if (semRestantes === 0) {
-                document.getElementById('plan-previsao').innerText = 'Formado!';
-                document.getElementById('plan-sem-restantes').innerText = '100% concluído';
-            } else {
-                // Base: próximo período 2027.1
-                let ano = 2027;
-                let per = 1;
-                for (let k = 1; k < semRestantes; k++) {
-                    if (per === 1) { per = 2; } else { per = 1; ano++; }
-                }
-                document.getElementById('plan-previsao').innerText = `${ano}.${per}`;
-                document.getElementById('plan-sem-restantes').innerText = `${semRestantes} semestre(s) restante(s)`;
+            if (simContainer) {
+                semestresSimulados.forEach(s => {
+                    const card = document.createElement('div');
+                    card.className = 'sim-sem-card';
+                    const parBadgeCls = s.ehPeriodoImpar ? 'impar' : 'par';
+                    const parBadgeTxt = s.ehPeriodoImpar ? 'Período .1 (Ímpar)' : 'Período .2 (Par)';
+                    const lis = s.itens.length > 0
+                        ? s.itens.map(it => {
+                            const clsItem = it.adiantada ? 'sim-sem-item adiantada' : 'sim-sem-item';
+                            return `<li class="${clsItem}">
+                                <span><strong>${it.codigo}</strong> — ${it.nome} <em style="color:#777;">(${it.semestre}º)</em></span>
+                                <strong style="white-space:nowrap;">${it.creditos} Cr.</strong>
+                            </li>`;
+                        }).join('')
+                        : `<li class="sim-sem-item" style="color:#888;">Nenhuma disciplina elegível ofertada neste período</li>`;
+
+                    card.innerHTML = `
+                        <div class="sim-sem-header">
+                            <span>${s.rotulo} &bull; ${s.cr} Cr.</span>
+                            <span class="sim-sem-badge ${parBadgeCls}">${parBadgeTxt}</span>
+                        </div>
+                        <ul class="sim-sem-lista">${lis}</ul>
+                    `;
+                    simContainer.appendChild(card);
+                });
             }
-
         }
 
 
@@ -4639,5 +4840,6 @@
         renderizarPlanejamento();
         renderizarLinhasAvaliacoes();
     </script>
+    <div class="site-footer-credit">feito por @joaogabryell_</div>
 </body>
 </html>
