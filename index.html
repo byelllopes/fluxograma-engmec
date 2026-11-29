@@ -4567,11 +4567,26 @@
                 const ehPeriodoImpar = (per === 1);
                 let crNoSemestre = 0;
                 const cursadasNesteSem = [];
+                // Helper: verifica se a disciplina desbloqueia outras matérias ainda pendentes (cadeia crítica, ex.: TCC I -> TCC II)
+                const temDependentesPendentes = (matId) =>
+                    materias.some(other => !aprovadasSimuladas.has(other.id) && other.preReq.includes(matId));
 
+                // Avalia apenas disciplinas cujos pré-requisitos JÁ foram concluídos em semestres anteriores
+                // (garante que TCC I e TCC II nunca sejam cursados no mesmo semestre)
                 const candidatas = materias
                     .filter(m => !aprovadasSimuladas.has(m.id))
                     .filter(m => m.preReq.every(req => aprovadasSimuladas.has(req)))
                     .sort((a, b) => {
+                        // Prioriza disciplinas que desbloqueiam outras (cadeia crítica, como TCC I antes de TCC II)
+                        const depA = temDependentesPendentes(a.id) ? 0 : 1;
+                        const depB = temDependentesPendentes(b.id) ? 0 : 1;
+                        if (depA !== depB) return depA - depB;
+                        // Quando "TCC I/II, Estágio e Optativas todo semestre" está ativo, puxa Estágio (10.2) cedo
+                        if (permitirTodoSemestre) {
+                            const estA = a.id === '10.2' ? 0 : 1;
+                            const estB = b.id === '10.2' ? 0 : 1;
+                            if (estA !== estB) return estA - estB;
+                        }
                         if (a.semestre !== b.semestre) return a.semestre - b.semestre;
                         return a.id.localeCompare(b.id, undefined, { numeric: true });
                     });
@@ -4581,10 +4596,6 @@
                     const ehTodoSem = permitirTodoSemestre && todoSemestreIds.has(m.id);
                     const ehExtraEmImpar = adiantarExtras && ehPeriodoImpar && idsOferta2027.has(m.id);
 
-                    // Só entra neste período se:
-                    // 1) Pertence à paridade regular (.1 -> ímpar, .2 -> par)
-                    // 2) Ou oferta todo semestre (TCC I/II, Estágio, Optativas) quando marcado
-                    // 3) Ou consta como oferta extra em .1 (ex.: Eletrotécnica Geral) quando marcado
                     if (!paridadeNormal && !ehTodoSem && !ehExtraEmImpar) {
                         continue;
                     }
@@ -4596,7 +4607,6 @@
                     }
                 }
 
-                // Se nenhuma matéria elegível ofertar neste semestre (ex.: aguardando próximo ciclo par/ímpar), avança o semestre
                 semestresSimulados.push({
                     rotulo: `${ano}.${per}`,
                     ehPeriodoImpar,
@@ -4611,7 +4621,6 @@
                 }
             }
 
-            // Remove eventuais semestres finais vazios caso existam
             while (semestresSimulados.length > 0 && semestresSimulados[semestresSimulados.length - 1].itens.length === 0) {
                 semestresSimulados.pop();
             }
